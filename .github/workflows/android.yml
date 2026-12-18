@@ -1,5 +1,5 @@
 
-name: Android APK Build
+name: Build SHtraf-ORDA Android APK
 
 on:
   workflow_dispatch:
@@ -8,35 +8,254 @@ on:
       - "shtraf-orda-crime-update.zip"
       - ".github/workflows/android.yml"
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-    container:
-      image: barichello/godot-ci:4.3.0
+    runs-on: ubuntu-22.04
+
+    env:
+      GODOT_VERSION: "4.3"
 
     steps:
       - name: Download repository
         uses: actions/checkout@v4
 
-      - name: Extract game
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
         run: |
-          mkdir -p game
-          unzip -q shtraf-orda-crime-update.zip -d game
-          PROJECT=$(find game -name project.godot -print -quit)
-          if [ -z "$PROJECT" ]; then
-            echo "project.godot not found in ZIP"
+          yes | sdkmanager --licenses || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Install Godot 4.3
+        run: |
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+
+          wget "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          wget "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+
+          sudo install \
+            Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
+            /usr/local/bin/godot
+
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+
+          mkdir templates_unpack
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz \
+            -d templates_unpack
+
+          cp -a templates_unpack/templates/. \
+            "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+          godot --version
+
+      - name: Configure Android
+        run: |
+          keytool -genkeypair \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -deststoretype pkcs12
+
+          mkdir -p "$HOME/.config/godot"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Extract game ZIP
+        run: |
+          mkdir extracted
+
+          unzip -q shtraf-orda-crime-update.zip -d extracted
+
+          PROJECT_FILE=$(find extracted -name project.godot -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found"
             exit 1
           fi
-          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --editor \
+            --import
 
       - name: Build Android APK
         run: |
           mkdir -p build
-          godot --headless --path "$PROJECT_DIR" \
-            --export-debug "Android" build/shtraf-orda.apk
+
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug \
+            "Android" \
+            "$GITHUB_WORKSPACE/build/shtraf-orda.apk"
+
+          test -s build/shtraf-orda.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: SHtraf-Ordа-Android
+          name: SHtraf-ORDA-APK
           path: build/shtraf-orda.apk
+          if-no-files-found: error
+name: Build SHtraf-ORDA Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "shtraf-orda-crime-update.zip"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    env:
+      GODOT_VERSION: "4.3"
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        run: |
+          yes | sdkmanager --licenses || true
+          sdkmanager \
+            "platform-tools" \
+            "platforms;android-34" \
+            "build-tools;34.0.0"
+
+      - name: Install Godot 4.3
+        run: |
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+
+          wget "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          wget "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+
+          sudo install \
+            Godot_v${GODOT_VERSION}-stable_linux.x86_64 \
+            /usr/local/bin/godot
+
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+
+          mkdir templates_unpack
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz \
+            -d templates_unpack
+
+          cp -a templates_unpack/templates/. \
+            "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+          godot --version
+
+      - name: Configure Android
+        run: |
+          keytool -genkeypair \
+            -keystore "$GITHUB_WORKSPACE/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -deststoretype pkcs12
+
+          mkdir -p "$HOME/.config/godot"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$GITHUB_WORKSPACE/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Extract game ZIP
+        run: |
+          mkdir extracted
+
+          unzip -q shtraf-orda-crime-update.zip -d extracted
+
+          PROJECT_FILE=$(find extracted -name project.godot -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: project.godot not found"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT_FILE")" >> "$GITHUB_ENV"
+
+      - name: Import project
+        run: |
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --editor \
+            --import
+
+      - name: Build Android APK
+        run: |
+          mkdir -p build
+
+          godot --headless \
+            --path "$PROJECT_DIR" \
+            --export-debug \
+            "Android" \
+            "$GITHUB_WORKSPACE/build/shtraf-orda.apk"
+
+          test -s build/shtraf-orda.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHtraf-ORDA-APK
+          path: build/shtraf-orda.apk
+          if-no-files-found: error
