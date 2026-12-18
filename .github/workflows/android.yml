@@ -1,0 +1,42 @@
+
+name: Android APK Build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "shtraf-orda-crime-update.zip"
+      - ".github/workflows/android.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3.0
+
+    steps:
+      - name: Download repository
+        uses: actions/checkout@v4
+
+      - name: Extract game
+        run: |
+          mkdir -p game
+          unzip -q shtraf-orda-crime-update.zip -d game
+          PROJECT=$(find game -name project.godot -print -quit)
+          if [ -z "$PROJECT" ]; then
+            echo "project.godot not found in ZIP"
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        run: |
+          mkdir -p build
+          godot --headless --path "$PROJECT_DIR" \
+            --export-debug "Android" build/shtraf-orda.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHtraf-Ordа-Android
+          path: build/shtraf-orda.apk
